@@ -31,7 +31,7 @@ class Locale:
         self.localeOCR = config.cfg['LOCALE']['locale_ocr']
         self.date_path = config.cfg['LOCALE']['locale_date_path']
 
-        with open(self.date_path + self.locale + '.json') as file:
+        with open(self.date_path + self.locale + '.json', encoding='utf-8') as file:
             fp = json.load(file)
             self.refOnly = fp['refOnly']
             self.URLRegex = fp['URLRegex']
