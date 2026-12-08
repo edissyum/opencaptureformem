@@ -4,7 +4,7 @@
            xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0"
            xmlns:mailappor="http://schemas.microsoft.com/office/mailappversionoverrides/1.0" xsi:type="MailApp">
     <Id>§§UNIQUE_ID§§</Id>
-    <Version>1.0.0.2</Version>
+    <Version>1.0.0.3</Version>
     <ProviderName>Edissyum Consulting</ProviderName>
     <DefaultLocale>fr-FR</DefaultLocale>
     <DisplayName DefaultValue="Module MailCollect by Edissyum"/>
