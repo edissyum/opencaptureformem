@@ -49,10 +49,11 @@ def generate_graphql_access_token(data):
 
 def graphql_request(url, method, data, headers):
     if method == 'GET':
-        return requests.get(url, headers=headers, timeout=30)
+        return requests.get(url, headers=headers, timeout=60)
 
     if method == 'POST':
-        return requests.post(url, data=data, headers=headers, timeout=30)
+        return requests.post(url, data=data, headers=headers, timeout=60)
+    return None
 
 
 class Mail:
