@@ -231,21 +231,24 @@ if check:
                     uid_file.write(msg_id + ';')
                     uid_file.close()
 
-            # Backup all the e-mail into batch path
-            Mail.backup_email(msg, batch_path, force_utf8, add_mail_headers_in_body, Log)
-            ret, file = Mail.construct_dict_before_send_to_mem(msg, config_mail.cfg[process], batch_path, Log)
-            if not ret:
-                error_path = path_without_time + '/_ERROR/' + process + '/' + year + month + day
-                mailClass.move_batch_to_error(batch_path, error_path, SMTP, process, msg, ret)
-                continue
-
-            _from = ret['mail']['emailFrom']
             if Mail.auth_method == 'exchange':
                 document_date = msg.datetime_created
             elif Mail.auth_method == 'graphql':
                 document_date = datetime.datetime.strptime(msg['receivedDateTime'], '%Y-%m-%dT%H:%M:%SZ')
             else:
                 document_date = msg['date']
+
+            # Backup all the e-mail into batch path
+            Mail.backup_email(msg, batch_path, force_utf8, add_mail_headers_in_body, Log)
+            ret, file = Mail.construct_dict_before_send_to_mem(msg, config_mail.cfg[process], batch_path, Log)
+            if not ret:
+                error_path = path_without_time + '/_ERROR/' + process + '/' + year + month + day
+                msg['uid'] = msg_id
+                msg['date'] = document_date
+                mailClass.move_batch_to_error(batch_path, error_path, SMTP, process, msg, ret)
+                continue
+
+            _from = ret['mail']['emailFrom']
 
             if not import_only_attachments:
                 launch({
