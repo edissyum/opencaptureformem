@@ -138,7 +138,7 @@ class Images:
                     else:
                         count = count + 1
                         continue
-            except PermissionError as e:
+            except (PermissionError, FileNotFoundError) as e:
                 self.log.error(e)
                 return False
         return False
