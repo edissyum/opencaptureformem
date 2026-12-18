@@ -180,7 +180,7 @@ class WebServices:
             return False
         return True
 
-    def insert_with_args(self, file_content, config, contact, subject, date, destination, _process, custom_mail, file_format, custom_fields, summary_AI, tone_AI):
+    def insert_with_args(self, file_content, config, contact, subject, date, destination, _process, custom_mail, file_format, custom_fields, ai_data):
         """
         Insert document into MEM Courrier Database
 
@@ -194,6 +194,7 @@ class WebServices:
         :param custom_mail: custom to add all the e-mail found
         :param file_format: extension of the document
         :param custom_fields: custom fields to add to the document
+        :param ai_data: AI metadata (JSON object)
         :return: res_id from MEM Courrier
         """
 
@@ -237,8 +238,7 @@ class WebServices:
             'customFields': {},
             'diffusionList': _process['diffusion_list'] if 'diffusion_list' in _process else [],
             'processLimitDate': self.calcul_process_limit_date(_process['doctype']),
-            'summary_ai': summary_AI,
-            'tone_ai': tone_AI
+            'ai_data': ai_data
         }
 
         if external_contact_id:
@@ -460,6 +460,7 @@ class WebServices:
         with open(args['file'], 'rb') as f:
             args['encodedFile'] = base64.b64encode(f.read()).decode('UTF-8')
 
+        args.setdefault('ai_data', {})
         args['arrivalDate'] = str(datetime.now())
         args['processLimitDate'] = self.calcul_process_limit_date(args['doctype'])
 
@@ -467,7 +468,6 @@ class WebServices:
 
         if _process.get('custom_fields') is not None:
             args['customFields'].update(json.loads(_process.get('custom_fields')))
-
         try:
             res = requests.post(self.base_url + '/resources', auth=self.auth, data=json.dumps(args),
                                 headers={'Connection': 'close', 'Content-Type': 'application/json'},

@@ -112,8 +112,6 @@ class InferenceConfig:
     use_cls_token: bool = True
     hidden_dims: Tuple[int, ...] = (1024, 512)
     dropout: float = 0.3
-    threshold: float = 0.6
-    fallback_class_idx: int = 6
     amp: bool = True
     use_fast_processor: bool = True
 
@@ -240,8 +238,6 @@ def _build_config_from_checkpoint_and_defaults(
         use_cls_token=bool(cfg.get("use_cls_token", defaults.use_cls_token)),
         hidden_dims=tuple(_normalize_hidden_dims(cfg.get("hidden_dims"), defaults.hidden_dims)),
         dropout=float(cfg.get("dropout", defaults.dropout)),
-        threshold=float(cfg.get("threshold", defaults.threshold)),
-        fallback_class_idx=int(cfg.get("fallback_class_idx", defaults.fallback_class_idx)),
         amp=bool(cfg.get("amp", defaults.amp)),
         use_fast_processor=bool(cfg.get("use_fast_processor", defaults.use_fast_processor)),
     )
@@ -304,24 +300,6 @@ def _predict_logits(image: Image.Image, loaded: LoadedModel) -> Tuple[torch.Tens
 
     logits_dest, logits_type = loaded.mlp(emb)
     return logits_dest, logits_type
-
-
-def _decode_with_threshold(
-    pred_idx: int,
-    confidence: float,
-    idx_to_label: Dict[int, str],
-    threshold: float,
-    fallback_class_idx: int,
-) -> str:
-    if confidence < threshold and fallback_class_idx in idx_to_label:
-        pred_idx = fallback_class_idx
-
-    if pred_idx not in idx_to_label:
-        if fallback_class_idx in idx_to_label:
-            return idx_to_label[fallback_class_idx]
-        raise KeyError(f"class index {pred_idx} not found in mapping")
-
-    return str(idx_to_label[pred_idx])
 
 
 def _load_model(model_path: str) -> LoadedModel:
@@ -441,28 +419,15 @@ def run_inference_doctype_entity(
     _sync_if_cuda(loaded.device)
     logits_dest, logits_type = _predict_logits(pil_image, loaded)
 
-    probs_dest = torch.softmax(logits_dest, dim=-1)
-    probs_type = torch.softmax(logits_type, dim=-1)
+    probs_dest = torch.softmax(logits_dest.float(), dim=-1)
+    probs_type = torch.softmax(logits_type.float(), dim=-1)
 
     conf_dest, pred_dest = probs_dest.max(dim=-1)
     conf_type, pred_type = probs_type.max(dim=-1)
     _sync_if_cuda(loaded.device)
 
-    destination = _decode_with_threshold(
-        pred_idx=int(pred_dest.item()),
-        confidence=float(conf_dest.item()),
-        idx_to_label=loaded.dest_idx_to_label,
-        threshold=loaded.config.threshold,
-        fallback_class_idx=loaded.config.fallback_class_idx,
-    )
-
-    doctype_id = _decode_with_threshold(
-        pred_idx=int(pred_type.item()),
-        confidence=float(conf_type.item()),
-        idx_to_label=loaded.type_idx_to_label,
-        threshold=loaded.config.threshold,
-        fallback_class_idx=loaded.config.fallback_class_idx,
-    )
+    destination = loaded.dest_idx_to_label[int(pred_dest.item())]
+    doctype_id = loaded.type_idx_to_label[int(pred_type.item())]
 
     doctype = _decode_doctype_text(
         doctype_id=doctype_id,
@@ -472,6 +437,9 @@ def run_inference_doctype_entity(
     return {
         "destination": destination,
         "doctype": doctype,
+        "doctype_id": doctype_id,
+        "destination_confidence": round(conf_dest.item() * 100, 2),
+        "doctype_confidence": round(conf_type.item() * 100, 2),
     }
 
 
@@ -490,27 +458,21 @@ def run_inference_doctype_entity_remote(config, image):
         try:
             auth = requests.auth.HTTPBasicAuth(
                 config.get('doctype_entity_remote_login'),
-                config.get('doctype_entity_remote_password')
+                password
             )
 
             response = requests.post(
-                config.get('doctype_entity_remote_url'),
+                url,
                 auth=auth,
                 headers={
-                    'X-Api-Key': config.get('doctype_entity_remote_token'),
+                    'X-Api-Key': token,
                     'Content-Type': 'image/jpeg'
                 },
                 data=img_data,
                 timeout=timeout
             )
-        except (Exception, ) as e:
+        except Exception as e:
             return False, str(e)
-            
-        if response.status_code == 200:
-            data = response.json()
-            return True, data
-        else:
-            return False, response.text
     else:
         # HTTPS login method
         files_ok, files_error = get_runtime_files_state(config, "doctype_entity")
@@ -544,9 +506,16 @@ def run_inference_doctype_entity_remote(config, image):
         except Exception as e:
             return False, str(e)
 
-        if response.status_code == 200:
-            try:
-                return True, response.json()
-            except Exception:
-                return False, "Réponse JSON invalide du serveur distant"
-    return False, response.text
+    if response.status_code != 200:
+        return False, response.text
+    try:
+        data = response.json()
+    except ValueError:
+        return False, "Réponse JSON invalide du serveur distant"
+
+    if not isinstance(data, dict):
+        return False, "Invalid remote destination/doctype prediction"
+    for key in ("destination_confidence", "doctype_confidence"):
+        if type(data.get(key)) not in (int, float) or not 0 <= data[key] <= 100:
+            return False, f"Missing or invalid {key}: update the remote AI service"
+    return True, data

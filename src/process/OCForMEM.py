@@ -26,6 +26,7 @@ import warnings
 import requests
 import subprocess
 import transformers
+from copy import deepcopy
 
 from .FindDate import FindDate
 from pyzbar.pyzbar import decode
@@ -107,6 +108,12 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
     _process = args['process_name']
     log.info('Using the following process : ' + _process)
 
+    ai_data = {}
+    tmp_doctype = None
+    is_mail = args.get('isMail') in (True, 'attachments')
+    if is_mail:
+        args = {**args, 'data': deepcopy(args['data'])}
+
     typist = ''
     destination = ''
     search_ai_destination = False
@@ -129,7 +136,7 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
     # Or from the destination arguments
     elif args.get('destination') is not None:
         destination = args['destination']
-    elif args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+    elif is_mail:
         destination = args['data']['destination']
 
     if not destination and ('isinternalnote' not in args or not args['isinternalnote']):
@@ -145,7 +152,7 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
         return False, destinations_list
 
     destination = check_destination(destinations_list, destination)
-    if destination and args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+    if destination and is_mail:
         args['data']['destination'] = destination
 
     # Check if the doctype is valid
@@ -154,7 +161,7 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
         log.error('Unable to retrieve doctypes list, exit...')
         return False, doctypes_list
 
-    if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+    if is_mail:
         tmp_doctype = config_mail.cfg[_process]['doctype']
     else:
         if 'isinternalnote' not in args or not args['isinternalnote']:
@@ -167,7 +174,7 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
 
     # If destination still not good, try with default destination
     if not isinstance(destination, int) or not destination:
-        if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+        if is_mail:
             destination = args['data']['destination']
             search_ai_destination = True
         else:
@@ -178,12 +185,12 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
         for dest in destinations_list['entities']:
             if destination == dest['id']:
                 destination = dest['serialId']
-                if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+                if is_mail:
                     args['data']['destination'] = destination
                     search_ai_destination = False
 
     # Retrieve user_id to use it as typist
-    if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+    if is_mail:
         typist = args['data']['typist']
     elif args.get('typist') is not None:
         typist = args['typist']
@@ -197,7 +204,7 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
             for user in list_of_users['users']:
                 if typist == user['user_id']:
                     typist = user['id']
-                    if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+                    if is_mail:
                         args['data']['typist'] = typist
                     else:
                         config.cfg[_process]['typist'] = typist
@@ -251,7 +258,8 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
             process_config = config.cfg[_process]
 
         if ('doctype_entity_ai' in process_config and process_config['doctype_entity_ai'].lower() == 'true'
-                and 'doctype_entity' in config.cfg['IA'] and search_ai_destination):
+                and 'doctype_entity' in config.cfg['IA'] and search_ai_destination and image.img is not None
+                and os.path.splitext(file)[1].lower() not in ('.html', '.txt')):
 
             doctype_entity_prediction = {}
             if 'doctype_entity_mode' in config.cfg['IA'] and config.cfg['IA']['doctype_entity_mode'].lower() == 'remote':
@@ -267,15 +275,25 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
                     doctype_entity_prediction = run_inference_doctype_entity(doctype_entity_model, image.img)
 
             if doctype_entity_prediction:
-                if 'doctype' in doctype_entity_prediction:
-                    if check_doctype(doctypes_list, doctype_entity_prediction['doctype']):
-                        log.info('Document type found using AI : ' + doctype_entity_prediction['doctype'])
-                        process_config['doctype'] = doctype_entity_prediction['doctype']
-                if 'destination' in doctype_entity_prediction:
-                    ia_destination = check_destination(destinations_list, doctype_entity_prediction['destination'])
+                log.info(f"AI prediction : destination={doctype_entity_prediction.get('destination')} "
+                         f"({doctype_entity_prediction['destination_confidence']}%), "
+                         f"doctype={doctype_entity_prediction.get('doctype_id', doctype_entity_prediction.get('doctype'))} "
+                         f"({doctype_entity_prediction['doctype_confidence']}%)")
+                ia_doctype = doctype_entity_prediction.get('doctype_id', doctype_entity_prediction.get('doctype'))
+                if ia_doctype is not None and check_doctype(doctypes_list, str(ia_doctype)):
+                    tmp_doctype = str(ia_doctype)
+                    ai_data['doctype_confidence'] = doctype_entity_prediction['doctype_confidence']
+                    if is_mail:
+                        args['data']['doctype'] = tmp_doctype
+                    log.info(f"Document type found using AI : {tmp_doctype} ({ai_data['doctype_confidence']}%)")
+                if doctype_entity_prediction.get('destination') is not None:
+                    ia_destination = check_destination(destinations_list, str(doctype_entity_prediction['destination']))
                     if ia_destination:
-                        destination = ia_destination
-                        log.info('Destination found using AI : ' + doctype_entity_prediction['destination'].upper())
+                        destination = int(ia_destination)
+                        ai_data['destination_confidence'] = doctype_entity_prediction['destination_confidence']
+                        if is_mail:
+                            args['data']['destination'] = destination
+                        log.info(f"Destination found using AI : {destination} ({ai_data['destination_confidence']}%)")
 
         if 'sender_ai' in process_config and process_config['sender_ai'].lower() == 'true' and 'sender' in config.cfg['IA']:
             sender_prediction = {}
@@ -300,13 +318,12 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
 
     if 'reconciliation' not in _process and config.cfg['GLOBAL']['disable_lad'] == 'False' and ('isinternalnote' not in args or not args['isinternalnote']):
         # Find subject of document
-        if (args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']
-                and args.get('priority_mail_subject') is True):
+        if is_mail and args.get('priority_mail_subject') is True:
             subject_thread = ''
         else:
             subject_thread = FindSubject(ocr.text, locale, log, config)
 
-        if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments'] and 'chrono_regex' not in config_mail.cfg[_process]:
+        if is_mail and 'chrono_regex' not in config_mail.cfg[_process]:
             chrono_thread = ''
         elif args.get('isMail') is not None and args.get('isMail') in [True] and 'chrono_regex' in config_mail.cfg[_process] and config_mail.cfg[_process]['chrono_regex']:
             chrono_thread = FindChrono(ocr.text, config_mail.cfg[_process])
@@ -316,14 +333,13 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
             chrono_thread = ''
 
         # Find date of document
-        if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments'] and args.get('priority_mail_date') is True:
+        if is_mail and args.get('priority_mail_date') is True:
             date_thread = ''
         else:
             date_thread = FindDate(ocr.text, locale, log, config)
 
         # Find mail in document and check if the contact exist in MEM Courrier
-        if (args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']
-                and args.get('priority_mail_from') is True) or contact:
+        if (is_mail and args.get('priority_mail_from') is True) or contact:
             contact_thread = ''
         else:
             contact_thread = FindContact(ocr.text, log, config, web_service, locale)
@@ -361,12 +377,12 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
 
         if subject_thread:
             subject = subject_thread.subject
-            summary_AI = subject_thread.summary_AI
-            tone_AI = subject_thread.tone_AI
+            if subject_thread.summary_AI:
+                ai_data['summary'] = subject_thread.summary_AI
+            if subject_thread.tone_AI:
+                ai_data['tone'] = subject_thread.tone_AI
         else:
             subject = ''
-            summary_AI = ''
-            tone_AI = ''
 
         if contact_thread:
             contact = contact_thread.contact
@@ -374,8 +390,6 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
     else:
         date = ''
         subject = ''
-        summary_AI = ''
-        tone_AI = ''
         chrono_number = ''
         custom_mail = ''
 
@@ -440,14 +454,16 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
     if chrono_number:
         chrono_res_id = web_service.retrieve_document_by_chrono(chrono_number)
         if chrono_res_id:
-            if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+            if is_mail:
                 if 'e_link_status' in config_mail.cfg[_process] and config_mail.cfg[_process]['e_link_status']:
                     args['data']['status'] = config_mail.cfg[_process]['e_link_status']
                 if 'retrieve_metadata' in config_mail.cfg[_process] and config_mail.cfg[_process]['retrieve_metadata']:
                     if 'doctype' in chrono_res_id and chrono_res_id['doctype']:
                         args['data']['doctype'] = str(chrono_res_id['doctype'])
+                        ai_data.pop('doctype_confidence', None)
                     if 'destination' in chrono_res_id and chrono_res_id['destination']:
                         args['data']['destination'] = str(chrono_res_id['destination'])
+                        ai_data.pop('destination_confidence', None)
                     listinstances = web_service.retrieve_listinstance(chrono_res_id['resId'])
                     if 'listInstance' in listinstances and listinstances['listInstance'] and len(listinstances['listInstance']) > 0:
                         for _list in listinstances['listInstance']:
@@ -463,9 +479,11 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
 
                 if 'retrieve_metadata' in config.cfg[_process] and config.cfg[_process]['retrieve_metadata']:
                     if 'doctype' in chrono_res_id and chrono_res_id['doctype']:
-                        config.cfg[_process]['doctype'] = str(chrono_res_id['doctype'])
+                        tmp_doctype = str(chrono_res_id['doctype'])
+                        ai_data.pop('doctype_confidence', None)
                     if 'destination' in chrono_res_id and chrono_res_id['destination']:
                         destination = str(chrono_res_id['destination'])
+                        ai_data.pop('destination_confidence', None)
                     listinstances = web_service.retrieve_listinstance(chrono_res_id['resId'])
                     if 'listInstance' in listinstances and listinstances['listInstance'] and len(listinstances['listInstance']) > 0:
                         for _list in listinstances['listInstance']:
@@ -476,15 +494,12 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
                                     "mode": "dest",
                                 }]
 
-    if args.get('isMail') is not None and args.get('isMail') in [True, 'attachments']:
+    if is_mail:
         if date != '':
             args['data']['documentDate'] = date
         if subject != '':
             args['data']['subject'] = subject
-        if summary_AI != '':
-            args['data']['summary_AI'] = summary_AI
-        if tone_AI != '':
-            args['data']['tone_AI'] = tone_AI
+        args['data']['ai_data'] = ai_data
         if contact:
             args['data']['senders'] = [{'id': contact['id'], 'type': 'contact'}]
         else:
@@ -575,7 +590,11 @@ def process(args, file, log, separator, config, image, ocr, locale, web_service,
         if 'custom_fields' not in args:
             args['custom_fields'] = None
 
-        ws_res = web_service.insert_with_args(file_to_send, config, contact, subject, date, destination, config.cfg[_process], custom_mail, file_format, args['custom_fields'], summary_AI, tone_AI)
+        insert_process = dict(config.cfg[_process])
+        if tmp_doctype is not None:
+            insert_process['doctype'] = tmp_doctype
+        ws_res = web_service.insert_with_args(file_to_send, config, contact, subject, date, destination,
+                                              insert_process, custom_mail, file_format, args['custom_fields'], ai_data)
 
     if ws_res and ws_res[0] is not False:
         if 'isinternalnote' not in args or not args['isinternalnote']:
