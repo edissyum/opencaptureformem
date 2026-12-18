@@ -27,3 +27,5 @@ data/MailCollect/*
 data/pdf/*
 data/tmp/*
 data/ia/
+
+**/serenia_jwt_cache.json

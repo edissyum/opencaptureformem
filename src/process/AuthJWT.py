@@ -62,29 +62,22 @@ def get_remote_client_secret_or_fail(config, ai_type):
     )
 
 
-def get_secrets_path(config, ai_type):
+def get_ca_crt_path(config, ai_type):
     cert_path = get_config_value(config, ai_type + "_cert_path")
 
-    if not cert_path or not isinstance(cert_path, str):
+    if not isinstance(cert_path, str) or not cert_path.strip():
         raise RuntimeError(f"{ai_type}_cert_path missing or invalid")
 
     cert_path = cert_path.strip()
-
-    if not cert_path:
-        raise RuntimeError(f"{ai_type}_cert_path missing or invalid")
-
-    if not cert_path.endswith(os.sep):
-        cert_path += os.sep
+    if os.path.isdir(cert_path) or not cert_path.lower().endswith((".crt", ".pem", ".cer")):
+        return os.path.join(cert_path, "ca.crt")
 
     return cert_path
 
 
-def get_ca_crt_path(config, ai_type):
-    return os.path.join(get_secrets_path(config, ai_type), "ca.crt")
-
-
 def get_jwt_cache_path(config, ai_type):
-    return os.path.join(get_secrets_path(config, ai_type), JWT_CACHE_FILE)
+    directory = os.path.dirname(get_ca_crt_path(config, ai_type)) or "."
+    return os.path.join(directory, JWT_CACHE_FILE)
 
 
 def get_tls_verify_value(config, ai_type):
@@ -94,14 +87,9 @@ def get_tls_verify_value(config, ai_type):
         return False
 
     try:
-        ca_crt_path = get_ca_crt_path(config, ai_type)
+        return get_ca_crt_path(config, ai_type)
     except RuntimeError:
         return True
-
-    if os.path.isfile(ca_crt_path) and os.access(ca_crt_path, os.R_OK):
-        return ca_crt_path
-
-    return True
 
 
 # =========================
@@ -118,13 +106,13 @@ def get_runtime_files_state(config, ai_type):
 
     try:
         ca_crt_path = get_ca_crt_path(config, ai_type)
-    except Exception:
-        return True, "configuration JWT disponible, ca.crt non configuré"
+    except RuntimeError as exc:
+        return False, str(exc)
 
-    if os.path.isfile(ca_crt_path) and os.access(ca_crt_path, os.R_OK):
-        return True, "configuration JWT disponible, ca.crt disponible"
+    if not os.path.isfile(ca_crt_path) or not os.access(ca_crt_path, os.R_OK):
+        return False, f"CA certificate missing or unreadable: {ca_crt_path}"
 
-    return True, "configuration JWT disponible, ca.crt absent: utilisation du magasin CA système"
+    return True, f"CA certificate available: {ca_crt_path}"
 
 
 # =========================

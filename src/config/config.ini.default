@@ -61,8 +61,8 @@ sender_remote_password =
 sender_remote_timeout  = 300
 # float32 ou bfloat16
 sender_dtype           = float32
-# Client's certificate repository (per AI)
-sender_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/
+# CA certificate file (per AI)
+sender_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/ca.crt
 # OLD CONFIG (ignore if up-to-date)
 sender_remote_token    =
 
@@ -72,7 +72,7 @@ doctype_entity_remote_url      =
 doctype_entity_remote_login    =
 doctype_entity_remote_password =
 doctype_entity_remote_timeout  = 300
-doctype_entity_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/
+doctype_entity_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/ca.crt
 # OLD CONFIG (ignore if up-to-date)
 doctype_entity_remote_token    =
 
@@ -81,7 +81,7 @@ chatbot_remote_url      =
 chatbot_remote_login    = 
 chatbot_remote_password = 
 chatbot_timeout         = 120
-chatbot_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/
+chatbot_cert_path       = ${GLOBAL:project_path}/src/config/ia_certs/ca.crt
 # OLD CONFIG (ignore if up-to-date)
 chatbot_remote_token    =
 
