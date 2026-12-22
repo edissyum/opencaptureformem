@@ -18,7 +18,7 @@ exchangelib==5.6.0
 accelerate==1.15.0
 pytesseract==0.3.13
 configparser==7.2.0
-transformers==5.17.0
+transformers==5.25.0
 opencv-python==5.0.0.93
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.14.0
