@@ -53,7 +53,7 @@ def get_remote_client_secret_or_fail(config, ai_type):
         client_secret = value.strip()
 
         if len(client_secret) < 16:
-            raise RuntimeError(f"{key} invalid: minimum length is 16")
+            raise RuntimeError(f"{ai_type}_remote_password invalid: minimum length is 16")
 
         return client_secret
 
